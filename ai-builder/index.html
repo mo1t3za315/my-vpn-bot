@@ -96,10 +96,16 @@
       <div id="messages" class="messages" aria-live="polite"></div>
 
       <form id="chatForm" class="composer">
+        <div id="attachBar" class="attach-bar hidden"></div>
         <textarea id="promptInput" class="prompt-input" rows="2"
           placeholder="مثلاً: یک وب‌سایت فروشگاهی برای من بساز با صفحه محصولات و سبد خرید… (Enter = ارسال، Shift+Enter = خط جدید)"></textarea>
         <div class="composer-row">
-          <span class="hint" id="charCount">0</span>
+          <div class="composer-left">
+            <button id="attachBtn" class="ghost-btn small" type="button" title="پیوست فایل یا عکس">📎 پیوست</button>
+            <input id="fileInput" type="file" multiple hidden
+              accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.json,.csv,.tsv,.xml,.yml,.yaml,.ini,.cfg,.conf,.log,.html,.htm,.css,.js,.jsx,.ts,.tsx,.py,.java,.kt,.c,.h,.cpp,.cs,.go,.rs,.rb,.php,.sh,.bat,.ps1,.sql,.toml,.swift,.dart,.vue,.svelte">
+            <span class="hint" id="charCount">0</span>
+          </div>
           <div class="btn-row">
             <button id="stopBtn" class="danger-btn hidden" type="button">⏹ توقف همه</button>
             <button id="sendBtn" class="primary-btn" type="submit">ارسال ✈️</button>

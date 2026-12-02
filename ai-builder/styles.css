@@ -271,6 +271,32 @@ main { max-width: 980px; margin: 0 auto; padding: 18px; }
 @keyframes blink { 50% { opacity: 0; } }
 
 .composer { border-top: 1px solid var(--border); padding: 14px 16px; background: var(--panel-2); }
+.composer.dragover { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.composer-left { display: flex; align-items: center; gap: 10px; }
+.attach-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.attach-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.attach-chip.removable button {
+  background: none; border: none; color: var(--muted);
+  cursor: pointer; font-size: 12px; padding: 0 2px;
+}
+.attach-chip.removable button:hover { color: var(--red); }
+.attach-img {
+  display: block;
+  max-width: 260px;
+  max-height: 200px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  margin: 6px 0 2px;
+}
 .prompt-input { resize: vertical; min-height: 52px; max-height: 200px; }
 .composer-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
 

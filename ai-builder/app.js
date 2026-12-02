@@ -116,8 +116,9 @@ const state = {
   keys: {},            // { pid: apiKey }
   customBase: "",
   models: [],          // مدل‌های ارائه‌دهنده‌ی در حال نمایش
-  history: [],         // [{ role, content, model? }]
+  history: [],         // [{ role, content, model?, attachments? }]
   sessionId: null,
+  pendingFiles: [],    // [{ kind, name, mime, dataUrl?, text? }]
   controllers: [],
   activeStreams: 0,
 };
@@ -197,7 +198,20 @@ function persistSession() {
   session.updatedAt = Date.now();
   session.messages = state.history;
   sessions.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  saveSessions(sessions, state.sessionId);
+  const payload = JSON.stringify({ sessions, currentId: state.sessionId });
+  try {
+    localStorage.setItem(SESSIONS_KEY, payload);
+  } catch {
+    for (const s of sessions) {
+      for (const m of s.messages || []) {
+        for (const a of m.attachments || []) { delete a.dataUrl; delete a.text; a.stripped = true; }
+      }
+    }
+    try {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify({ sessions, currentId: state.sessionId }));
+      showToast("به دلیل کمبود فضای ذخیره‌سازی مرورگر، محتوای پیوست‌ها در تاریخچه ذخیره نشد.");
+    } catch { /* تاریخچه خیلی بزرگ است */ }
+  }
 }
 
 function startNewChat() {
@@ -261,7 +275,7 @@ function openSession(id) {
   state.sessionId = id;
   state.history = s.messages.slice();
   $("messages").innerHTML = "";
-  state.history.forEach((m) => addMessage(m.role, m.content, m.model));
+  state.history.forEach((m) => addMessage(m.role, m.content, m.model, m.attachments));
   saveSessions(sessions, id);
   closeHistory();
   showStep("stepChat");
@@ -597,7 +611,7 @@ function startChat() {
 
 /* ---------- مرحله ۳: چت ---------- */
 
-function addMessage(role, content, modelTag) {
+function addMessage(role, content, modelTag, attachments) {
   const wrap = document.createElement("div");
   wrap.className = `msg ${role}`;
   if (role === "assistant") {
@@ -607,11 +621,72 @@ function addMessage(role, content, modelTag) {
     wrap.innerHTML = inner;
     wireCodeActions(wrap);
   } else {
-    wrap.textContent = content;
+    let inner = escapeHtml(content);
+    for (const f of attachments || []) {
+      if (f.kind === "image" && f.dataUrl) {
+        inner += `<br><img class="attach-img" src="${f.dataUrl}" alt="${escapeHtml(f.name)}">`;
+      } else {
+        inner += `<br><span class="attach-chip">📄 ${escapeHtml(f.name)}${f.stripped ? " — محتوا ذخیره نشده" : ""}</span>`;
+      }
+    }
+    wrap.innerHTML = inner;
   }
   $("messages").appendChild(wrap);
   $("messages").scrollTop = $("messages").scrollHeight;
   return wrap;
+}
+
+/* ---------- پیوست‌ها (فایل و عکس) ---------- */
+
+const IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const TEXT_EXT_RE = /\.(txt|md|markdown|json|csv|tsv|xml|ya?ml|ini|cfg|conf|env|log|html?|css|js|jsx|ts|tsx|py|java|kt|c|h|cpp|cs|go|rs|rb|php|sh|bat|ps1|sql|toml|swift|dart|vue|svelte)$/i;
+const MAX_ATTACHMENTS = 6;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+function handleFiles(fileList) {
+  for (const file of fileList) {
+    if (state.pendingFiles.length >= MAX_ATTACHMENTS) { showToast(`حداکثر ${MAX_ATTACHMENTS} پیوست در هر پیام.`); break; }
+    if (file.size > MAX_FILE_BYTES) { showToast(`«${file.name}» بزرگ‌تر از ۵ مگابایت است.`); continue; }
+    if (IMAGE_MIMES.includes(file.type)) {
+      const r = new FileReader();
+      r.onload = () => {
+        state.pendingFiles.push({ kind: "image", name: file.name, mime: file.type, dataUrl: r.result });
+        renderAttachBar();
+      };
+      r.readAsDataURL(file);
+    } else if (file.type.startsWith("text/") || file.type === "application/json" || TEXT_EXT_RE.test(file.name)) {
+      const r = new FileReader();
+      r.onload = () => {
+        state.pendingFiles.push({ kind: "text", name: file.name, mime: file.type || "text/plain", text: String(r.result).slice(0, 200000) });
+        renderAttachBar();
+      };
+      r.readAsText(file);
+    } else {
+      showToast(`فایل «${file.name}» قابل ارسال نیست؛ فقط عکس یا فایل متنی/کد.`);
+    }
+  }
+}
+
+function renderAttachBar() {
+  const bar = $("attachBar");
+  bar.innerHTML = "";
+  bar.classList.toggle("hidden", !state.pendingFiles.length);
+  for (let i = 0; i < state.pendingFiles.length; i++) {
+    const f = state.pendingFiles[i];
+    const chip = document.createElement("span");
+    chip.className = "attach-chip removable";
+    chip.innerHTML = (f.kind === "image" ? "🖼 " : "📄 ") + escapeHtml(f.name);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "✕";
+    del.setAttribute("aria-label", `حذف ${f.name}`);
+    del.addEventListener("click", () => {
+      state.pendingFiles.splice(i, 1);
+      renderAttachBar();
+    });
+    chip.appendChild(del);
+    bar.appendChild(chip);
+  }
 }
 
 function setStreamCount(delta) {
@@ -621,17 +696,77 @@ function setStreamCount(delta) {
   $("stopBtn").classList.toggle("hidden", !busy);
 }
 
-function buildApiMessages(modelTag) {
-  const msgs = state.history.filter(
+function historyFor(modelTag) {
+  return state.history.filter(
     (m) => m.role === "user" || !m.model || m.model === modelTag
   );
-  return [{ role: "system", content: SYSTEM_PROMPT }, ...msgs];
+}
+
+function textWithFiles(m) {
+  let text = m.content;
+  for (const f of m.attachments || []) {
+    if (f.kind === "text" && f.text) {
+      text += `\n\n--- فایل پیوست: ${f.name} ---\n\`\`\`\n${f.text}\n\`\`\``;
+    }
+  }
+  return text;
+}
+
+function imagesOf(m) {
+  return (m.attachments || []).filter((f) => f.kind === "image" && f.dataUrl);
+}
+
+function buildOpenAIMessages(modelTag) {
+  return [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...historyFor(modelTag).map((m) => {
+      const images = imagesOf(m);
+      if (!images.length) return { role: m.role, content: textWithFiles(m) };
+      const parts = [{ type: "text", text: textWithFiles(m) }];
+      for (const f of images) parts.push({ type: "image_url", image_url: { url: f.dataUrl } });
+      return { role: m.role, content: parts };
+    }),
+  ];
+}
+
+function dataUrlParts(dataUrl) {
+  const mime = (dataUrl.match(/^data:([^;]+);/) || [])[1] || "image/png";
+  const data = dataUrl.split(",")[1] || "";
+  return { mime, data };
+}
+
+function buildAnthropicMessages(modelTag) {
+  return historyFor(modelTag).map((m) => {
+    const images = imagesOf(m);
+    if (!images.length) return { role: m.role, content: textWithFiles(m) };
+    const blocks = [];
+    for (const f of images) {
+      const { mime, data } = dataUrlParts(f.dataUrl);
+      blocks.push({ type: "image", source: { type: "base64", media_type: mime, data } });
+    }
+    blocks.push({ type: "text", text: textWithFiles(m) || " " });
+    return { role: m.role, content: blocks };
+  });
+}
+
+function buildGeminiContents(modelTag) {
+  return historyFor(modelTag).map((m) => {
+    const parts = [{ text: textWithFiles(m) }];
+    for (const f of imagesOf(m)) {
+      const { mime, data } = dataUrlParts(f.dataUrl);
+      parts.push({ inline_data: { mime_type: mime, data } });
+    }
+    return { role: m.role === "assistant" ? "model" : "user", parts };
+  });
 }
 
 async function sendMessage(text) {
-  if (!text || !state.selected.length || state.activeStreams > 0) return;
-  state.history.push({ role: "user", content: text });
-  addMessage("user", text);
+  if ((!text && !state.pendingFiles.length) || !state.selected.length || state.activeStreams > 0) return;
+  const attachments = state.pendingFiles.slice();
+  state.history.push({ role: "user", content: text || "", ...(attachments.length ? { attachments } : {}) });
+  addMessage("user", text, null, attachments);
+  state.pendingFiles = [];
+  renderAttachBar();
   persistSession();
 
   const targets = state.selected.slice();
@@ -711,7 +846,7 @@ async function streamChat(p, sel, tag, controller, onDelta) {
       method: "POST",
       signal: controller.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages: buildApiMessages(tag), stream: true }),
+      body: JSON.stringify({ model, messages: buildOpenAIMessages(tag), stream: true }),
     });
     if (!res.ok) throw new Error(await describeError(res));
     await readSSE(res, (j) => {
@@ -722,9 +857,7 @@ async function streamChat(p, sel, tag, controller, onDelta) {
   }
 
   if (p.type === "anthropic") {
-    const msgs = buildApiMessages(tag)
-      .filter((m) => m.role !== "system")
-      .map(({ role, content }) => ({ role, content }));
+    const msgs = buildAnthropicMessages(tag).filter((m) => m.role !== "system");
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       signal: controller.signal,
@@ -745,9 +878,7 @@ async function streamChat(p, sel, tag, controller, onDelta) {
 
   if (p.type === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
-    const contents = buildApiMessages(tag)
-      .filter((m) => m.role !== "system")
-      .map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
+    const contents = buildGeminiContents(tag).filter((m) => m.role !== "system");
     const res = await fetch(url, {
       method: "POST",
       signal: controller.signal,
@@ -843,10 +974,33 @@ function init() {
   $("chatForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = $("promptInput").value.trim();
-    if (!text) return;
+    if (!text && !state.pendingFiles.length) return;
     $("promptInput").value = "";
     $("charCount").textContent = "0";
     sendMessage(text);
+  });
+
+  $("attachBtn").addEventListener("click", () => $("fileInput").click());
+  $("fileInput").addEventListener("change", () => {
+    handleFiles($("fileInput").files);
+    $("fileInput").value = "";
+  });
+
+  const dropZone = $("chatForm");
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files);
+  });
+
+  $("promptInput").addEventListener("paste", (e) => {
+    const files = e.clipboardData?.files;
+    if (files?.length) {
+      e.preventDefault();
+      handleFiles(files);
+    }
   });
 
   $("promptInput").addEventListener("keydown", (e) => {
