@@ -1,4 +1,4 @@
-/* AI Builder — انتخاب مدل، ورود API Key و چت برای ساخت سایت/اپلیکیشن */
+/* AI Builder — انتخاب چند مدل، API Key، چت هم‌زمان برای ساخت سایت/اپلیکیشن */
 "use strict";
 
 /* ---------- پیکربندی ارائه‌دهنده‌ها ---------- */
@@ -106,19 +106,20 @@ const SYSTEM_PROMPT = [
   "6) کد امن بنویس؛ کلیدهای API یا اطلاعات حساس را هرگز در کد سخت‌کد (hardcode) نکن.",
 ].join("\n");
 
-const STORAGE_KEY = "ai-builder-settings-v1";
+const SETTINGS_KEY = "ai-builder-settings-v2";
+const SESSIONS_KEY = "ai-builder-sessions-v1";
 
 /* ---------- وضعیت برنامه ---------- */
 
 const state = {
-  provider: null,
-  model: null,
-  apiKey: null,
+  selected: [],        // [{ pid, model }]
+  keys: {},            // { pid: apiKey }
   customBase: "",
-  models: [],
-  history: [],
-  controller: null,
-  busy: false,
+  models: [],          // مدل‌های ارائه‌دهنده‌ی در حال نمایش
+  history: [],         // [{ role, content, model? }]
+  sessionId: null,
+  controllers: [],
+  activeStreams: 0,
 };
 
 /* ---------- ابزارها ---------- */
@@ -137,25 +138,164 @@ function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function providerBase(pid) {
+  if (pid === "custom") return (state.customBase || "").replace(/\/+$/, "");
+  return "";
+}
+
+function tagOf(sel) {
+  return `${sel.pid}::${sel.model}`;
+}
+
+function friendlyTag(tag) {
+  const [pid, model] = String(tag).split("::");
+  return `${(PROVIDERS[pid] || {}).name || pid} • ${model || ""}`;
+}
+
 function saveSettings() {
-  const data = { provider: state.provider, model: state.model, customBase: state.customBase };
-  if ($("rememberKey").checked && state.apiKey) data.apiKey = state.apiKey;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  const remember = $("rememberKey") ? $("rememberKey").checked : true;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+    selected: state.selected,
+    customBase: state.customBase,
+    keys: remember ? state.keys : {},
+  }));
 }
 
 function loadSettings() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; }
 }
 
-function providerBase() {
-  if (state.provider === "custom") return (state.customBase || "").replace(/\/+$/, "");
-  return "";
+/* ---------- ذخیره‌ی گفتگوها (تاریخچه) ---------- */
+
+function loadSessions() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SESSIONS_KEY));
+    return data && Array.isArray(data.sessions) ? data : { sessions: [], currentId: null };
+  } catch { return { sessions: [], currentId: null }; }
+}
+
+function saveSessions(sessions, currentId) {
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify({ sessions, currentId }));
+}
+
+function currentSession(sessions) {
+  if (!state.sessionId) return null;
+  return sessions.find((s) => s.id === state.sessionId) || null;
+}
+
+function persistSession() {
+  if (!state.history.length) return;
+  const sessions = loadSessions().sessions;
+  let session = currentSession(sessions);
+  if (!session) {
+    state.sessionId = `s-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    session = { id: state.sessionId, title: "", createdAt: Date.now(), messages: [] };
+    sessions.push(session);
+  }
+  const firstUser = state.history.find((m) => m.role === "user");
+  session.title = firstUser ? firstUser.content.slice(0, 60) : "گفتگوی بدون عنوان";
+  session.updatedAt = Date.now();
+  session.messages = state.history;
+  sessions.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  saveSessions(sessions, state.sessionId);
+}
+
+function startNewChat() {
+  state.sessionId = null;
+  state.history = [];
+  $("messages").innerHTML = "";
+  addGreeting();
+  closeHistory();
+  showStep("stepChat");
+}
+
+function addGreeting() {
+  addMessage("assistant", "سلام! 👋 من آماده‌ام.\nچه چیزی برایت بسازم؟ مثلاً بنویس: «یک وب‌سایت رزومه شخصی مدرن بساز» یا «یک اپلیکیشن توتو با جاوااسکریپت بساز».");
+}
+
+function exportConversation() {
+  if (!state.history.length) { showToast("گفتگویی برای خروجی وجود ندارد."); return; }
+  const lines = [`# گفتگوی AI Builder — ${new Date().toLocaleString("fa-IR")}`, ""];
+  for (const m of state.history) {
+    if (m.role === "user") lines.push(`## 👤 کاربر`, "", m.content, "");
+    else lines.push(`## 🤖 ${m.model ? friendlyTag(m.model) : "دستیار"}`, "", m.content, "");
+  }
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "ai-builder-chat.md";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast("خروجی Markdown دانلود شد ✓");
+}
+
+function renderHistoryList() {
+  const { sessions, currentId } = loadSessions();
+  const list = $("historyList");
+  list.innerHTML = "";
+  if (!sessions.length) {
+    list.innerHTML = `<div class="model-empty">هنوز گفتگویی ذخیره نشده است.</div>`;
+    return;
+  }
+  for (const s of sessions) {
+    const item = document.createElement("div");
+    item.className = "history-item" + (s.id === currentId ? " selected" : "");
+    const date = new Date(s.updatedAt || s.createdAt || Date.now()).toLocaleString("fa-IR");
+    item.innerHTML = `
+      <div class="history-info">
+        <span class="history-title">${escapeHtml(s.title || "بدون عنوان")}</span>
+        <span class="history-date">${escapeHtml(date)} • ${s.messages.length} پیام</span>
+      </div>
+      <div class="history-actions">
+        <button type="button" data-action="open" data-id="${s.id}">باز کردن</button>
+        <button type="button" data-action="delete" data-id="${s.id}" class="del">حذف</button>
+      </div>`;
+    list.appendChild(item);
+  }
+}
+
+function openSession(id) {
+  const sessions = loadSessions().sessions;
+  const s = sessions.find((x) => x.id === id);
+  if (!s) return;
+  state.sessionId = id;
+  state.history = s.messages.slice();
+  $("messages").innerHTML = "";
+  state.history.forEach((m) => addMessage(m.role, m.content, m.model));
+  saveSessions(sessions, id);
+  closeHistory();
+  showStep("stepChat");
+  $("promptInput").focus();
+}
+
+function deleteSession(id) {
+  let { sessions, currentId } = loadSessions();
+  sessions = sessions.filter((s) => s.id !== id);
+  if (currentId === id) {
+    currentId = null;
+    state.sessionId = null;
+    state.history = [];
+    $("messages").innerHTML = "";
+    addGreeting();
+  }
+  saveSessions(sessions, currentId);
+  renderHistoryList();
+  showToast("گفتگو حذف شد.");
+}
+
+function openHistory() {
+  renderHistoryList();
+  $("historyModal").classList.remove("hidden");
+}
+
+function closeHistory() {
+  $("historyModal").classList.add("hidden");
 }
 
 /* ---------- رندر پیام‌ها (Markdown سبک) ---------- */
 
 function renderMarkdown(text) {
-  const parts = text.split(/```/);
+  const parts = String(text).split(/```/);
   let html = "";
   for (let i = 0; i < parts.length; i++) {
     if (i % 2 === 1) {
@@ -265,6 +405,14 @@ function closePreview() {
   $("previewModal").classList.add("hidden");
 }
 
+/* ---------- تم ---------- */
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("themeToggle").textContent = theme === "light" ? "🌙 حالت تیره" : "☀️ حالت روشن";
+  localStorage.setItem("ai-builder-theme", theme);
+}
+
 /* ---------- مرحله ۱: مدل‌ها ---------- */
 
 function fillProviderSelect() {
@@ -285,10 +433,10 @@ async function loadModels() {
   list.innerHTML = `<div class="model-loading">در حال دریافت لیست مدل‌ها…</div>`;
 
   let models = [];
-  const key = state.apiKey || "";
+  const key = state.keys[pid] || "";
   try {
     if (p.type === "openai") {
-      const url = p.custom ? providerBase() + "/models" : p.modelsUrl;
+      const url = p.custom ? providerBase(pid) + "/models" : p.modelsUrl;
       if (!url) throw new Error("ابتدا Base URL را وارد کنید");
       const res = await fetch(url, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -325,8 +473,19 @@ async function loadModels() {
   renderModelList();
 }
 
+function updateSelectedCount() {
+  const el = $("selectedCount");
+  const n = state.selected.length;
+  el.classList.toggle("hidden", n === 0);
+  el.textContent = n
+    ? `✓ ${n} مدل انتخاب شد${n > 1 ? " — در چت هم‌زمان پاسخ می‌دهند" : ""}`
+    : "";
+  $("toKeyBtn").disabled = n === 0;
+}
+
 function renderModelList() {
   const list = $("modelList");
+  const pid = $("providerSelect").value;
   const q = $("modelSearch").value.trim().toLowerCase();
   const filtered = q ? state.models.filter((m) => m.toLowerCase().includes(q)) : state.models;
   list.innerHTML = "";
@@ -335,25 +494,65 @@ function renderModelList() {
     return;
   }
   for (const m of filtered) {
+    const isSelected = state.selected.some((s) => s.pid === pid && s.model === m);
     const item = document.createElement("div");
-    item.className = "model-item" + (m === state.model ? " selected" : "");
+    item.className = "model-item" + (isSelected ? " selected" : "");
     item.setAttribute("role", "option");
-    item.innerHTML = `<span class="m-id">${escapeHtml(m)}</span><span class="m-badge">انتخاب</span>`;
+    item.setAttribute("aria-selected", String(isSelected));
+    item.innerHTML = `<span class="m-id">${escapeHtml(m)}</span><span class="m-badge">${isSelected ? "✓ انتخاب شده" : "انتخاب"}</span>`;
     item.addEventListener("click", () => {
-      state.model = m;
+      if (isSelected) state.selected = state.selected.filter((s) => !(s.pid === pid && s.model === m));
+      else state.selected.push({ pid, model: m });
+      saveSettings();
       renderModelList();
-      $("toKeyBtn").disabled = false;
+      updateSelectedCount();
     });
     list.appendChild(item);
   }
 }
 
-/* ---------- مرحله ۲: کلید ---------- */
+/* ---------- مرحله ۲: کلیدها ---------- */
 
 function showStep(id) {
   for (const s of ["stepModel", "stepKey", "stepChat"]) $(s).classList.add("hidden");
   $(id).classList.remove("hidden");
   window.scrollTo({ top: 0 });
+}
+
+function renderKeyInputs() {
+  const pids = [...new Set(state.selected.map((s) => s.pid))];
+  const wrap = $("keyInputs");
+  wrap.innerHTML = "";
+  for (const pid of pids) {
+    const p = PROVIDERS[pid];
+    const row = document.createElement("div");
+    row.className = "key-block";
+    row.innerHTML = `
+      <label class="field-label">
+        ${escapeHtml(p.name)}
+        ${p.keyUrl ? ` — <a href="${p.keyUrl}" target="_blank" rel="noopener">دریافت کلید</a>` : ""}
+      </label>
+      ${p.custom ? `<input class="input base-input" type="url" placeholder="https://example.com/v1" dir="ltr" data-pid="${pid}" value="${escapeHtml(state.customBase || "")}">` : ""}
+      <div class="key-row">
+        <input class="input key-input" type="password" placeholder="API Key…" dir="ltr" autocomplete="off" data-pid="${pid}" value="${escapeHtml(state.keys[pid] || "")}">
+        <button class="ghost-btn toggle-btn" type="button">نمایش</button>
+      </div>`;
+    wrap.appendChild(row);
+  }
+
+  wrap.querySelectorAll(".toggle-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const inp = btn.parentElement.querySelector(".key-input");
+      inp.type = inp.type === "password" ? "text" : "password";
+      btn.textContent = inp.type === "password" ? "نمایش" : "پنهان";
+    });
+  });
+  wrap.querySelectorAll(".base-input").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      state.customBase = inp.value.trim();
+      saveSettings();
+    });
+  });
 }
 
 function keyError(msg) {
@@ -362,41 +561,50 @@ function keyError(msg) {
   el.classList.toggle("hidden", !msg);
 }
 
-async function startChat() {
+function startChat() {
   keyError("");
-  const key = $("apiKeyInput").value.trim();
-  const pid = $("providerSelect").value;
-  const p = PROVIDERS[pid];
-  if (!key) { keyError("لطفاً API Key را وارد کنید."); return; }
-  if (p.custom && !$("customBase").value.trim()) { keyError("برای سرویس سفارشی، Base URL الزامی است."); return; }
-
-  state.apiKey = key;
-  state.provider = pid;
-  state.customBase = $("customBase").value.trim();
+  const pids = [...new Set(state.selected.map((s) => s.pid))];
+  for (const pid of pids) {
+    const inp = document.querySelector(`.key-input[data-pid="${pid}"]`);
+    if (inp) state.keys[pid] = inp.value.trim();
+  }
   saveSettings();
 
-  if (!state.model) { keyError("ابتدا یک مدل انتخاب کنید."); showStep("stepModel"); return; }
+  for (const pid of pids) {
+    if (!state.keys[pid]) { keyError(`لطفاً API Key مربوط به ${PROVIDERS[pid].name} را وارد کنید.`); return; }
+    if (PROVIDERS[pid].custom && !state.customBase) { keyError("برای سرویس سفارشی، Base URL الزامی است."); return; }
+  }
+  if (!state.selected.length) { keyError("ابتدا حداقل یک مدل انتخاب کنید."); showStep("stepModel"); return; }
+
+  const names = [...new Set(state.selected.map((s) => PROVIDERS[s.pid].name))].join(" + ");
+  const modelsLabel = state.selected.length <= 2
+    ? state.selected.map((s) => s.model).join(" + ")
+    : `${state.selected[0].model} + ${state.selected.length - 1} مدل دیگر`;
 
   $("statusChip").classList.remove("hidden");
-  $("statusText").textContent = `${p.name} • ${state.model}`;
-  $("chatModelName").textContent = `${p.name} • ${state.model}`;
+  $("statusText").textContent = `${names} • ${modelsLabel}`;
+  $("chatModelName").textContent = `${names} • ${modelsLabel}`;
+
   showStep("stepChat");
   $("messages").innerHTML = "";
   if (!state.history.length) {
-    addMessage("assistant", "سلام! 👋 من آماده‌ام.\nچه چیزی برایت بسازم؟ مثلاً بنویس: «یک وب‌سایت رزومه شخصی مدرن بساز» یا «یک اپلیکیشن توتو با جاوااسکریپت بساز».");
+    addGreeting();
   } else {
-    state.history.forEach((m) => addMessage(m.role, m.content, true));
+    state.history.forEach((m) => addMessage(m.role, m.content, m.model));
   }
   $("promptInput").focus();
 }
 
 /* ---------- مرحله ۳: چت ---------- */
 
-function addMessage(role, content, skipRender) {
+function addMessage(role, content, modelTag) {
   const wrap = document.createElement("div");
   wrap.className = `msg ${role}`;
-  if (role === "assistant" && !skipRender) {
-    wrap.innerHTML = renderMarkdown(content);
+  if (role === "assistant") {
+    let inner = "";
+    if (modelTag) inner += `<div class="msg-tag">🤖 ${escapeHtml(friendlyTag(modelTag))}</div>`;
+    inner += renderMarkdown(content);
+    wrap.innerHTML = inner;
     wireCodeActions(wrap);
   } else {
     wrap.textContent = content;
@@ -406,54 +614,70 @@ function addMessage(role, content, skipRender) {
   return wrap;
 }
 
-function setBusy(busy) {
-  state.busy = busy;
+function setStreamCount(delta) {
+  state.activeStreams = Math.max(0, state.activeStreams + delta);
+  const busy = state.activeStreams > 0;
   $("sendBtn").disabled = busy;
   $("stopBtn").classList.toggle("hidden", !busy);
 }
 
-function buildApiMessages() {
-  return [{ role: "system", content: SYSTEM_PROMPT }, ...state.history];
+function buildApiMessages(modelTag) {
+  const msgs = state.history.filter(
+    (m) => m.role === "user" || !m.model || m.model === modelTag
+  );
+  return [{ role: "system", content: SYSTEM_PROMPT }, ...msgs];
 }
 
 async function sendMessage(text) {
-  if (state.busy || !text) return;
+  if (!text || !state.selected.length || state.activeStreams > 0) return;
   state.history.push({ role: "user", content: text });
   addMessage("user", text);
+  persistSession();
 
-  const p = PROVIDERS[state.provider];
-  setBusy(true);
-  state.controller = new AbortController();
+  const targets = state.selected.slice();
+  state.controllers = [];
 
-  const bubble = addMessage("assistant", "");
+  await Promise.allSettled(targets.map((sel) => streamOne(sel)));
+  persistSession();
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+async function streamOne(sel) {
+  const p = PROVIDERS[sel.pid];
+  const tag = tagOf(sel);
+
+  setStreamCount(1);
+  const bubble = addMessage("assistant", "", tag);
   bubble.classList.add("typing");
   let acc = "";
 
+  const controller = new AbortController();
+  state.controllers.push(controller);
+
   const onDelta = (delta) => {
     acc += delta;
-    bubble.innerHTML = renderMarkdown(acc);
+    bubble.innerHTML = `<div class="msg-tag">🤖 ${escapeHtml(friendlyTag(tag))}</div>` + renderMarkdown(acc);
     wireCodeActions(bubble);
     $("messages").scrollTop = $("messages").scrollHeight;
   };
 
   try {
-    const finish = await streamChat(p, onDelta);
-    bubble.classList.remove("typing");
+    await streamChat(p, sel, tag, controller, onDelta);
     if (!acc.trim()) acc = "⚠️ پاسخی دریافت نشد.";
-    state.history.push({ role: "assistant", content: acc });
+    state.history.push({ role: "assistant", content: acc, model: tag });
   } catch (err) {
-    bubble.classList.remove("typing");
     if (err.name === "AbortError") {
-      acc += "\n\n⏹ متوقف شد.";
-      if (acc.trim()) state.history.push({ role: "assistant", content: acc });
+      if (acc.trim()) state.history.push({ role: "assistant", content: acc + "\n\n⏹ متوقف شد.", model: tag });
+      else bubble.innerHTML = `<div class="msg-tag">🤖 ${escapeHtml(friendlyTag(tag))}</div><p>⏹ متوقف شد.</p>`;
     } else {
-      const msg = `❌ خطا در ارتباط با ${p.name}: ${err.message}\n\nبررسی کن: آدرس Base URL، اعتبار API Key و دسترسی شبکه (CORS) سرویس.`;
-      bubble.innerHTML = renderMarkdown(msg);
+      const msg = `❌ خطا در ارتباط با ${p.name} (${sel.model}): ${err.message}\n\nبررسی کن: آدرس Base URL، اعتبار API Key و دسترسی شبکه (CORS) سرویس.`;
+      bubble.innerHTML = `<div class="msg-tag">🤖 ${escapeHtml(friendlyTag(tag))}</div>` + renderMarkdown(msg);
+      state.history.push({ role: "assistant", content: msg, model: tag });
     }
   } finally {
-    setBusy(false);
-    state.controller = null;
-    $("messages").scrollTop = $("messages").scrollHeight;
+    bubble.classList.remove("typing");
+    setStreamCount(-1);
+    state.controllers = state.controllers.filter((c) => c !== controller);
   }
 }
 
@@ -477,17 +701,17 @@ async function readSSE(res, onData) {
   }
 }
 
-async function streamChat(p, onDelta) {
-  const key = state.apiKey;
-  const model = state.model;
+async function streamChat(p, sel, tag, controller, onDelta) {
+  const key = state.keys[sel.pid] || "";
+  const model = sel.model;
 
   if (p.type === "openai") {
-    const url = p.custom ? providerBase() + "/chat/completions" : new URL(p.modelsUrl.replace(/\/models$/, "/chat/completions")).toString();
+    const url = p.custom ? providerBase(sel.pid) + "/chat/completions" : new URL(p.modelsUrl.replace(/\/models$/, "/chat/completions")).toString();
     const res = await fetch(url, {
       method: "POST",
-      signal: state.controller.signal,
+      signal: controller.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages: buildApiMessages(), stream: true }),
+      body: JSON.stringify({ model, messages: buildApiMessages(tag), stream: true }),
     });
     if (!res.ok) throw new Error(await describeError(res));
     await readSSE(res, (j) => {
@@ -498,10 +722,12 @@ async function streamChat(p, onDelta) {
   }
 
   if (p.type === "anthropic") {
-    const msgs = state.history.map(({ role, content }) => ({ role, content }));
+    const msgs = buildApiMessages(tag)
+      .filter((m) => m.role !== "system")
+      .map(({ role, content }) => ({ role, content }));
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
-      signal: state.controller.signal,
+      signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
         "x-api-key": key,
@@ -519,13 +745,12 @@ async function streamChat(p, onDelta) {
 
   if (p.type === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
-    const contents = state.history.map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
+    const contents = buildApiMessages(tag)
+      .filter((m) => m.role !== "system")
+      .map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
     const res = await fetch(url, {
       method: "POST",
-      signal: state.controller.signal,
+      signal: controller.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents,
@@ -556,56 +781,63 @@ async function describeError(res) {
 
 /* ---------- اتصال رویدادها ---------- */
 
-function updateKeyHint() {
-  const p = PROVIDERS[$("providerSelect").value];
-  $("keyProviderName").textContent = p.name;
-  $("keyHint").innerHTML = p.keyUrl
-    ? `برای دریافت کلید به <a href="${p.keyUrl}" target="_blank" rel="noopener">پنل ${escapeHtml(p.name)}</a> برو.`
-    : "کلید سرویس خود را از پنل ارائه‌دهنده دریافت کن.";
-}
-
 function init() {
+  applyTheme(localStorage.getItem("ai-builder-theme") || "dark");
   fillProviderSelect();
 
   const saved = loadSettings();
-  if (saved.provider && PROVIDERS[saved.provider]) {
-    $("providerSelect").value = saved.provider;
-    state.model = saved.model || null;
-    state.customBase = saved.customBase || "";
-    state.apiKey = saved.apiKey || null;
-    if (saved.apiKey) $("rememberKey").checked = true;
+  state.selected = Array.isArray(saved.selected) ? saved.selected : [];
+  state.customBase = saved.customBase || "";
+  state.keys = saved.keys || {};
+
+  if (state.selected.length) {
+    const first = state.selected[0];
+    if (PROVIDERS[first.pid]) $("providerSelect").value = first.pid;
   }
+
+  $("customBase").value = state.customBase;
+  $("customBase").addEventListener("input", () => {
+    state.customBase = $("customBase").value.trim();
+    saveSettings();
+  });
 
   $("providerSelect").addEventListener("change", () => {
     $("customBaseWrap").classList.toggle("hidden", !PROVIDERS[$("providerSelect").value].custom);
-    if (state.provider !== $("providerSelect").value) state.model = null;
-    $("toKeyBtn").disabled = !state.model;
-    updateKeyHint();
     loadModels();
   });
 
-  $("customBase").value = state.customBase || "";
-  $("customBase").addEventListener("input", () => { state.customBase = $("customBase").value.trim(); });
+  $("themeToggle").addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+  });
+
   $("reloadModelsBtn").addEventListener("click", loadModels);
   $("modelSearch").addEventListener("input", renderModelList);
 
-  $("toKeyBtn").addEventListener("click", () => { updateKeyHint(); showStep("stepKey"); });
+  $("toKeyBtn").addEventListener("click", () => { renderKeyInputs(); showStep("stepKey"); });
   $("backToModelBtn").addEventListener("click", () => showStep("stepModel"));
-
-  $("toggleKeyBtn").addEventListener("click", () => {
-    const inp = $("apiKeyInput");
-    inp.type = inp.type === "password" ? "text" : "password";
-    $("toggleKeyBtn").textContent = inp.type === "password" ? "نمایش" : "پنهان";
-  });
-
   $("startChatBtn").addEventListener("click", startChat);
-  $("changeSetupBtn").addEventListener("click", () => showStep("stepModel"));
-  $("openSettingsBtn").addEventListener("click", () => showStep("stepModel"));
+  $("changeSetupBtn").addEventListener("click", () => { renderModelList(); updateSelectedCount(); showStep("stepModel"); });
+  $("openSettingsBtn").addEventListener("click", () => { renderModelList(); updateSelectedCount(); showStep("stepModel"); });
 
   $("clearChatBtn").addEventListener("click", () => {
     state.history = [];
+    persistSession();
     $("messages").innerHTML = "";
-    addMessage("assistant", "گفتگو پاک شد. ✨ چه چیزی برایت بسازم؟");
+    addGreeting();
+    showToast("گفتگوی فعلی پاک شد.");
+  });
+
+  $("historyBtn").addEventListener("click", openHistory);
+  $("closeHistoryBtn").addEventListener("click", closeHistory);
+  $("historyModal").addEventListener("click", (e) => { if (e.target === $("historyModal")) closeHistory(); });
+  $("newChatBtn").addEventListener("click", startNewChat);
+  $("exportBtn").addEventListener("click", exportConversation);
+
+  $("historyList").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-action]");
+    if (!btn) return;
+    if (btn.dataset.action === "open") openSession(btn.dataset.id);
+    else if (btn.dataset.action === "delete") deleteSession(btn.dataset.id);
   });
 
   $("chatForm").addEventListener("submit", (e) => {
@@ -628,22 +860,34 @@ function init() {
     $("charCount").textContent = String($("promptInput").value.length);
   });
 
-  $("stopBtn").addEventListener("click", () => { if (state.controller) state.controller.abort(); });
+  $("stopBtn").addEventListener("click", () => {
+    state.controllers.forEach((c) => c.abort());
+  });
 
   $("closePreviewBtn").addEventListener("click", closePreview);
   $("previewModal").addEventListener("click", (e) => { if (e.target === $("previewModal")) closePreview(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePreview(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    closePreview();
+    closeHistory();
+  });
 
-  if (PROVIDERS[$("providerSelect").value].custom) $("customBaseWrap").classList.remove("hidden");
-  updateKeyHint();
+  $("customBaseWrap").classList.toggle("hidden", !PROVIDERS[$("providerSelect").value].custom);
   loadModels();
+  updateSelectedCount();
 
-  if (state.model) $("toKeyBtn").disabled = false;
-  if (state.apiKey && state.model) {
-    $("apiKeyInput").value = state.apiKey;
+  if (state.selected.length) {
+    renderKeyInputs();
+    const names = [...new Set(state.selected.map((s) => PROVIDERS[s.pid].name))].join(" + ");
     $("statusChip").classList.remove("hidden");
-    $("statusText").textContent = `${PROVIDERS[state.provider].name} • ${state.model}`;
-    startChat();
+    $("statusText").textContent = `${names} • ${state.selected.length} مدل`;
+  }
+
+  const { sessions, currentId } = loadSessions();
+  const cur = sessions.find((s) => s.id === currentId);
+  if (cur && cur.messages.length) {
+    state.sessionId = cur.id;
+    state.history = cur.messages;
   }
 }
 

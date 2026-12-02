@@ -16,22 +16,25 @@
       <p class="tagline">با پرامپت فارسی، سایت و اپلیکیشن بساز</p>
     </div>
   </div>
-  <div id="statusChip" class="chip hidden">
-    <span class="dot"></span>
-    <span id="statusText"></span>
-    <button id="changeSetupBtn" class="link-btn" type="button">تغییر مدل / کلید</button>
+  <div class="topbar-actions">
+    <div id="statusChip" class="chip hidden">
+      <span class="dot"></span>
+      <span id="statusText"></span>
+      <button id="changeSetupBtn" class="link-btn" type="button">تغییر مدل / کلید</button>
+    </div>
+    <button id="themeToggle" class="ghost-btn small" type="button" title="تغییر تم">☀️ حالت روشن</button>
   </div>
 </header>
 
 <main>
 
-  <!-- مرحله ۱: انتخاب مدل -->
+  <!-- مرحله ۱: انتخاب مدل‌ها -->
   <section id="stepModel" class="card step">
     <div class="step-head">
       <span class="step-num">۱</span>
       <div>
         <h2>انتخاب هوش مصنوعی</h2>
-        <p>ارائه‌دهنده و مدل موردنظرت رو انتخاب کن. لیست مدل‌ها مستقیم از سرویس گرفته می‌شود.</p>
+        <p>ارائه‌دهنده را انتخاب و یک یا چند مدل را علامت بزن. در چت، همه‌ی مدل‌های انتخابی هم‌زمان پاسخ می‌دهند تا بتوانی خروجی‌ها را مقایسه کنی.</p>
       </div>
     </div>
 
@@ -44,37 +47,34 @@
     </div>
 
     <div class="models-head">
-      <label class="field-label" for="modelSearch">مدل</label>
+      <label class="field-label" for="modelSearch">مدل‌ها</label>
       <button id="reloadModelsBtn" class="ghost-btn" type="button">🔄 دریافت لیست مدل‌ها</button>
     </div>
     <input id="modelSearch" class="input" type="search" placeholder="جستجو بین مدل‌ها…">
-    <div id="modelList" class="model-list" role="listbox" aria-label="لیست مدل‌ها"></div>
+    <div id="modelList" class="model-list" role="listbox" aria-label="لیست مدل‌ها" aria-multiselectable="true"></div>
+    <p id="selectedCount" class="hint hidden"></p>
 
     <button id="toKeyBtn" class="primary-btn" type="button" disabled>مرحله بعد: وارد کردن API Key ←</button>
   </section>
 
-  <!-- مرحله ۲: API Key -->
+  <!-- مرحله ۲: API Keyها -->
   <section id="stepKey" class="card step hidden">
     <div class="step-head">
       <span class="step-num">۲</span>
       <div>
         <h2>API Key</h2>
-        <p>کلید API مربوط به <b id="keyProviderName"></b> را وارد کن. کلید فقط در مرورگر خودت (localStorage) ذخیره می‌شود و به هیچ سروری جز خود سرویس ارسال نمی‌گردد.</p>
+        <p>برای هر ارائه‌دهنده‌ی انتخاب‌شده کلید مربوطه را وارد کن. کلیدها فقط در مرورگر خودت (localStorage) ذخیره می‌شوند و به هیچ سروری جز خود سرویس ارسال نمی‌گردند.</p>
       </div>
     </div>
 
-    <div class="key-row">
-      <input id="apiKeyInput" class="input" type="password" placeholder="sk-…" dir="ltr" autocomplete="off">
-      <button id="toggleKeyBtn" class="ghost-btn" type="button">نمایش</button>
-    </div>
+    <div id="keyInputs"></div>
 
     <label class="check">
       <input id="rememberKey" type="checkbox" checked>
-      <span>کلید را در این مرورگر ذخیره کن</span>
+      <span>کلیدها را در این مرورگر ذخیره کن</span>
     </label>
 
     <p id="keyError" class="error hidden"></p>
-    <p id="keyHint" class="hint"></p>
 
     <div class="btn-row">
       <button id="backToModelBtn" class="ghost-btn" type="button">→ بازگشت</button>
@@ -87,8 +87,10 @@
     <div class="chat-card card">
       <div class="chat-head">
         <button id="openSettingsBtn" class="ghost-btn small" type="button">⚙️ تنظیمات</button>
+        <button id="historyBtn" class="ghost-btn small" type="button">📜 تاریخچه</button>
+        <button id="exportBtn" class="ghost-btn small" type="button">⬇ خروجی گفتگو</button>
         <span id="chatModelName" class="chip small-chip"></span>
-        <button id="clearChatBtn" class="ghost-btn small" type="button">🗑 پاک کردن گفتگو</button>
+        <button id="clearChatBtn" class="ghost-btn small" type="button">🗑 پاک کردن</button>
       </div>
 
       <div id="messages" class="messages" aria-live="polite"></div>
@@ -99,7 +101,7 @@
         <div class="composer-row">
           <span class="hint" id="charCount">0</span>
           <div class="btn-row">
-            <button id="stopBtn" class="danger-btn hidden" type="button">⏹ توقف</button>
+            <button id="stopBtn" class="danger-btn hidden" type="button">⏹ توقف همه</button>
             <button id="sendBtn" class="primary-btn" type="submit">ارسال ✈️</button>
           </div>
         </div>
@@ -120,6 +122,20 @@
       </div>
     </div>
     <iframe id="previewFrame" class="preview-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups" title="پیش‌نمایش"></iframe>
+  </div>
+</div>
+
+<!-- مودال تاریخچه -->
+<div id="historyModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="تاریخچه گفتگوها">
+  <div class="modal-box history-box">
+    <div class="modal-head">
+      <h3>📜 تاریخچه گفتگوها</h3>
+      <div class="btn-row">
+        <button id="newChatBtn" class="ghost-btn small" type="button">＋ گفتگوی جدید</button>
+        <button id="closeHistoryBtn" class="ghost-btn small" type="button">بستن ✕</button>
+      </div>
+    </div>
+    <div id="historyList" class="history-list"></div>
   </div>
 </div>
 
