@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Builder — ساخت سایت و اپلیکیشن با هوش مصنوعی</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">⚡</span>
+    <div>
+      <h1>AI Builder</h1>
+      <p class="tagline">با پرامپت فارسی، سایت و اپلیکیشن بساز</p>
+    </div>
+  </div>
+  <div id="statusChip" class="chip hidden">
+    <span class="dot"></span>
+    <span id="statusText"></span>
+    <button id="changeSetupBtn" class="link-btn" type="button">تغییر مدل / کلید</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- مرحله ۱: انتخاب مدل -->
+  <section id="stepModel" class="card step">
+    <div class="step-head">
+      <span class="step-num">۱</span>
+      <div>
+        <h2>انتخاب هوش مصنوعی</h2>
+        <p>ارائه‌دهنده و مدل موردنظرت رو انتخاب کن. لیست مدل‌ها مستقیم از سرویس گرفته می‌شود.</p>
+      </div>
+    </div>
+
+    <label class="field-label" for="providerSelect">ارائه‌دهنده</label>
+    <select id="providerSelect" class="select"></select>
+
+    <div id="customBaseWrap" class="hidden">
+      <label class="field-label" for="customBase">Base URL سرویس سازگار با OpenAI</label>
+      <input id="customBase" class="input" type="url" placeholder="https://example.com/v1" dir="ltr">
+    </div>
+
+    <div class="models-head">
+      <label class="field-label" for="modelSearch">مدل</label>
+      <button id="reloadModelsBtn" class="ghost-btn" type="button">🔄 دریافت لیست مدل‌ها</button>
+    </div>
+    <input id="modelSearch" class="input" type="search" placeholder="جستجو بین مدل‌ها…">
+    <div id="modelList" class="model-list" role="listbox" aria-label="لیست مدل‌ها"></div>
+
+    <button id="toKeyBtn" class="primary-btn" type="button" disabled>مرحله بعد: وارد کردن API Key ←</button>
+  </section>
+
+  <!-- مرحله ۲: API Key -->
+  <section id="stepKey" class="card step hidden">
+    <div class="step-head">
+      <span class="step-num">۲</span>
+      <div>
+        <h2>API Key</h2>
+        <p>کلید API مربوط به <b id="keyProviderName"></b> را وارد کن. کلید فقط در مرورگر خودت (localStorage) ذخیره می‌شود و به هیچ سروری جز خود سرویس ارسال نمی‌گردد.</p>
+      </div>
+    </div>
+
+    <div class="key-row">
+      <input id="apiKeyInput" class="input" type="password" placeholder="sk-…" dir="ltr" autocomplete="off">
+      <button id="toggleKeyBtn" class="ghost-btn" type="button">نمایش</button>
+    </div>
+
+    <label class="check">
+      <input id="rememberKey" type="checkbox" checked>
+      <span>کلید را در این مرورگر ذخیره کن</span>
+    </label>
+
+    <p id="keyError" class="error hidden"></p>
+    <p id="keyHint" class="hint"></p>
+
+    <div class="btn-row">
+      <button id="backToModelBtn" class="ghost-btn" type="button">→ بازگشت</button>
+      <button id="startChatBtn" class="primary-btn" type="button">شروع چت 🚀</button>
+    </div>
+  </section>
+
+  <!-- مرحله ۳: چت -->
+  <section id="stepChat" class="step hidden">
+    <div class="chat-card card">
+      <div class="chat-head">
+        <button id="openSettingsBtn" class="ghost-btn small" type="button">⚙️ تنظیمات</button>
+        <span id="chatModelName" class="chip small-chip"></span>
+        <button id="clearChatBtn" class="ghost-btn small" type="button">🗑 پاک کردن گفتگو</button>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite"></div>
+
+      <form id="chatForm" class="composer">
+        <textarea id="promptInput" class="prompt-input" rows="2"
+          placeholder="مثلاً: یک وب‌سایت فروشگاهی برای من بساز با صفحه محصولات و سبد خرید… (Enter = ارسال، Shift+Enter = خط جدید)"></textarea>
+        <div class="composer-row">
+          <span class="hint" id="charCount">0</span>
+          <div class="btn-row">
+            <button id="stopBtn" class="danger-btn hidden" type="button">⏹ توقف</button>
+            <button id="sendBtn" class="primary-btn" type="submit">ارسال ✈️</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+</main>
+
+<!-- مودال پیش‌نمایش -->
+<div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="پیش‌نمایش">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>👁 پیش‌نمایش زنده</h3>
+      <div class="btn-row">
+        <a id="openTabLink" class="ghost-btn small" href="#" target="_blank" rel="noopener">تب جدید</a>
+        <button id="closePreviewBtn" class="ghost-btn small" type="button">بستن ✕</button>
+      </div>
+    </div>
+    <iframe id="previewFrame" class="preview-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups" title="پیش‌نمایش"></iframe>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
