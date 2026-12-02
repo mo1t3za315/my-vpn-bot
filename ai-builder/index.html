@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Builder — ساخت سایت و اپلیکیشن با هوش مصنوعی</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">⚡</span>
+    <div>
+      <h1>AI Builder</h1>
+      <p class="tagline">با پرامپت فارسی، سایت و اپلیکیشن بساز</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <div id="statusChip" class="chip hidden">
+      <span class="dot"></span>
+      <span id="statusText"></span>
+      <button id="changeSetupBtn" class="link-btn" type="button">تغییر مدل / کلید</button>
+    </div>
+    <button id="themeToggle" class="ghost-btn small" type="button" title="تغییر تم">☀️ حالت روشن</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- مرحله ۱: انتخاب مدل‌ها -->
+  <section id="stepModel" class="card step">
+    <div class="step-head">
+      <span class="step-num">۱</span>
+      <div>
+        <h2>انتخاب هوش مصنوعی</h2>
+        <p>ارائه‌دهنده را انتخاب و یک یا چند مدل را علامت بزن. در چت، همه‌ی مدل‌های انتخابی هم‌زمان پاسخ می‌دهند تا بتوانی خروجی‌ها را مقایسه کنی.</p>
+      </div>
+    </div>
+
+    <label class="field-label" for="providerSelect">ارائه‌دهنده</label>
+    <select id="providerSelect" class="select"></select>
+
+    <div id="customBaseWrap" class="hidden">
+      <label class="field-label" for="customBase">Base URL سرویس سازگار با OpenAI</label>
+      <input id="customBase" class="input" type="url" placeholder="https://example.com/v1" dir="ltr">
+    </div>
+
+    <div class="models-head">
+      <label class="field-label" for="modelSearch">مدل‌ها</label>
+      <button id="reloadModelsBtn" class="ghost-btn" type="button">🔄 دریافت لیست مدل‌ها</button>
+    </div>
+    <input id="modelSearch" class="input" type="search" placeholder="جستجو بین مدل‌ها…">
+    <div id="modelList" class="model-list" role="listbox" aria-label="لیست مدل‌ها" aria-multiselectable="true"></div>
+    <p id="selectedCount" class="hint hidden"></p>
+
+    <button id="toKeyBtn" class="primary-btn" type="button" disabled>مرحله بعد: وارد کردن API Key ←</button>
+  </section>
+
+  <!-- مرحله ۲: API Keyها -->
+  <section id="stepKey" class="card step hidden">
+    <div class="step-head">
+      <span class="step-num">۲</span>
+      <div>
+        <h2>API Key</h2>
+        <p>برای هر ارائه‌دهنده‌ی انتخاب‌شده کلید مربوطه را وارد کن. کلیدها فقط در مرورگر خودت (localStorage) ذخیره می‌شوند و به هیچ سروری جز خود سرویس ارسال نمی‌گردند.</p>
+      </div>
+    </div>
+
+    <div id="keyInputs"></div>
+
+    <label class="check">
+      <input id="rememberKey" type="checkbox" checked>
+      <span>کلیدها را در این مرورگر ذخیره کن</span>
+    </label>
+
+    <p id="keyError" class="error hidden"></p>
+
+    <div class="btn-row">
+      <button id="backToModelBtn" class="ghost-btn" type="button">→ بازگشت</button>
+      <button id="startChatBtn" class="primary-btn" type="button">شروع چت 🚀</button>
+    </div>
+  </section>
+
+  <!-- مرحله ۳: چت -->
+  <section id="stepChat" class="step hidden">
+    <div class="chat-card card">
+      <div class="chat-head">
+        <button id="openSettingsBtn" class="ghost-btn small" type="button">⚙️ تنظیمات</button>
+        <button id="historyBtn" class="ghost-btn small" type="button">📜 تاریخچه</button>
+        <button id="exportBtn" class="ghost-btn small" type="button">⬇ خروجی</button>
+        <button id="workspaceBtn" class="ghost-btn small" type="button" title="ادیتور زنده و پروژه چندفایلی">🧰 Workspace</button>
+        <span id="usageChip" class="chip small-chip hidden" title="تخمین توکن و هزینه (قیمت‌ها تقریبی است)"></span>
+        <span id="chatModelName" class="chip small-chip"></span>
+        <button id="clearChatBtn" class="ghost-btn small" type="button">🗑 پاک کردن</button>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite"></div>
+
+      <form id="chatForm" class="composer">
+        <div id="attachBar" class="attach-bar hidden"></div>
+        <textarea id="promptInput" class="prompt-input" rows="2"
+          placeholder="مثلاً: یک وب‌سایت فروشگاهی برای من بساز با صفحه محصولات و سبد خرید… (Enter = ارسال، Shift+Enter = خط جدید)"></textarea>
+        <div class="composer-row">
+          <div class="composer-left">
+            <button id="attachBtn" class="ghost-btn small" type="button" title="پیوست فایل یا عکس">📎 پیوست</button>
+            <label class="check inline" title="بعد از هر پاسخ، کد به‌طور خودکار اجرا و خطاها به مدل برگردانده می‌شود">
+              <input id="agentToggle" type="checkbox">
+              <span>🔁 اجرا و اصلاح خودکار</span>
+            </label>
+            <input id="fileInput" type="file" multiple hidden
+              accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.json,.csv,.tsv,.xml,.yml,.yaml,.ini,.cfg,.conf,.log,.html,.htm,.css,.js,.jsx,.ts,.tsx,.py,.java,.kt,.c,.h,.cpp,.cs,.go,.rs,.rb,.php,.sh,.bat,.ps1,.sql,.toml,.swift,.dart,.vue,.svelte">
+            <span class="hint" id="charCount">0</span>
+          </div>
+          <div class="btn-row">
+            <button id="stopBtn" class="danger-btn hidden" type="button">⏹ توقف همه</button>
+            <button id="sendBtn" class="primary-btn" type="submit">ارسال ✈️</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+</main>
+
+<!-- مودال پیش‌نمایش -->
+<div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="پیش‌نمایش">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>👁 پیش‌نمایش زنده</h3>
+      <div class="btn-row">
+        <a id="openTabLink" class="ghost-btn small" href="#" target="_blank" rel="noopener">تب جدید</a>
+        <button id="closePreviewBtn" class="ghost-btn small" type="button">بستن ✕</button>
+      </div>
+    </div>
+    <iframe id="previewFrame" class="preview-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups" title="پیش‌نمایش"></iframe>
+  </div>
+</div>
+
+<!-- مودال Workspace -->
+<div id="workspaceModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Workspace">
+  <div class="modal-box workspace-box">
+    <div class="modal-head">
+      <h3>🧰 Workspace — ادیتور زنده و پروژه</h3>
+      <div class="btn-row">
+        <button id="wsAddFileBtn" class="ghost-btn small" type="button">＋ فایل جدید</button>
+        <button id="wsZipBtn" class="ghost-btn small" type="button">⬇ ZIP</button>
+        <button id="wsSendBtn" class="ghost-btn small" type="button" title="فایل‌های پروژه به‌عنوان پیوست به مدل ارسال می‌شود">✈️ ارسال به مدل</button>
+        <button id="closeWorkspaceBtn" class="ghost-btn small" type="button">بستن ✕</button>
+      </div>
+    </div>
+    <div class="workspace-body">
+      <div id="wsFileList" class="ws-files"></div>
+      <div class="ws-editor">
+        <input id="wsFileName" class="input ws-filename" dir="ltr" placeholder="index.html" spellcheck="false">
+        <textarea id="wsEditor" class="ws-textarea" dir="ltr" spellcheck="false" placeholder="کد را اینجا بنویس یا ویرایش کن… پیش‌نمایش لحظه‌ای به‌روز می‌شود."></textarea>
+        <iframe id="wsPreview" class="ws-preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" title="پیش‌نمایش پروژه"></iframe>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- کامند پالت -->
+<div id="paletteModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="کامند پالت">
+  <div class="palette-box">
+    <input id="paletteInput" class="input" placeholder="جستجوی دستور… (Ctrl+K)">
+    <div id="paletteList" class="palette-list"></div>
+  </div>
+</div>
+
+<!-- مودال تاریخچه -->
+<div id="historyModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="تاریخچه گفتگوها">
+  <div class="modal-box history-box">
+    <div class="modal-head">
+      <h3>📜 تاریخچه گفتگوها</h3>
+      <div class="btn-row">
+        <button id="newChatBtn" class="ghost-btn small" type="button">＋ گفتگوی جدید</button>
+        <button id="closeHistoryBtn" class="ghost-btn small" type="button">بستن ✕</button>
+      </div>
+    </div>
+    <div id="historyList" class="history-list"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
