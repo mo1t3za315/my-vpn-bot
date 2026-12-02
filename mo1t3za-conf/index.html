@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>mo1t3za conf — سازنده کانفیگ Warp / WireGuard / Amnezia</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">mo1t3za</span>
+    <div>
+      <h1>mo1t3za conf</h1>
+      <p class="tagline">سازنده و اسکنر کانفیگ Warp • WireGuard • Amnezia — همه‌چیز آفلاین در مرورگر خودت</p>
+    </div>
+  </div>
+  <button id="themeToggle" class="ghost-btn small" type="button">☀️ حالت روشن</button>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="builder" type="button">🛠 سازنده کانفیگ</button>
+  <button class="tab" data-tab="scanner" type="button">📡 اسکنر IP و اندپوینت</button>
+  <button class="tab" data-tab="guide" type="button">📚 راهنما</button>
+</nav>
+
+<main>
+
+<!-- ==================== سازنده ==================== -->
+<section id="tab-builder" class="tab-page">
+
+  <div class="card">
+    <div class="row-2">
+      <div>
+        <label class="field-label" for="confType">نوع کانفیگ</label>
+        <select id="confType" class="select">
+          <option value="wg">WireGuard استاندارد</option>
+          <option value="warp">Cloudflare Warp</option>
+          <option value="amnezia">AmneziaWG (ضد فیلتر)</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="presetSelect">پریست آماده</label>
+        <div class="row-gap">
+          <select id="presetSelect" class="select"></select>
+          <button id="randomPresetBtn" class="ghost-btn" type="button" title="پریست تصادفی">🎲</button>
+        </div>
+      </div>
+    </div>
+    <p id="presetHint" class="hint"></p>
+  </div>
+
+  <div class="card">
+    <h2>🔑 کلیدها</h2>
+    <div class="key-grid">
+      <div>
+        <label class="field-label" for="privateKey">PrivateKey <button class="mini-btn" data-rand="privateKey" type="button" title="تولید جدید">🎲</button></label>
+        <input id="privateKey" class="input ltr" dir="ltr" spellcheck="false">
+      </div>
+      <div>
+        <label class="field-label" for="publicKey">PublicKey (خودکار از PrivateKey)</label>
+        <input id="publicKey" class="input ltr" dir="ltr" spellcheck="false" readonly>
+      </div>
+      <div>
+        <label class="field-label" for="presharedKey">PresharedKey (اختیاری) <button class="mini-btn" data-rand="presharedKey" type="button">🎲</button> <button class="mini-btn" data-clear="presharedKey" type="button" title="حذف">✕</button></label>
+        <input id="presharedKey" class="input ltr" dir="ltr" spellcheck="false">
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>⚙️ تنظیمات اتصال</h2>
+    <div class="key-grid">
+      <div>
+        <label class="field-label" for="address4">آدرس IPv4</label>
+        <input id="address4" class="input ltr" dir="ltr">
+      </div>
+      <div>
+        <label class="field-label" for="address6">آدرس IPv6 (اختیاری)</label>
+        <input id="address6" class="input ltr" dir="ltr">
+      </div>
+      <div>
+        <label class="field-label" for="dnsServers">DNS</label>
+        <input id="dnsServers" class="input ltr" dir="ltr">
+      </div>
+      <div>
+        <label class="field-label" for="mtu">MTU</label>
+        <input id="mtu" class="input ltr" dir="ltr" type="number">
+      </div>
+      <div>
+        <label class="field-label" for="endpoint">Endpoint <button class="mini-btn" data-rand="endpoint" type="button" title="اندپوینت تصادفی">🎲</button></label>
+        <input id="endpoint" class="input ltr" dir="ltr">
+      </div>
+      <div>
+        <label class="field-label" for="keepalive">PersistentKeepalive (ثانیه)</label>
+        <input id="keepalive" class="input ltr" dir="ltr" type="number">
+      </div>
+      <div>
+        <label class="field-label" for="allowedIps">AllowedIPs</label>
+        <input id="allowedIps" class="input ltr" dir="ltr">
+      </div>
+      <div>
+        <label class="field-label" for="serverPub">PublicKey سرور (Peer)</label>
+        <input id="serverPub" class="input ltr" dir="ltr">
+      </div>
+    </div>
+
+    <div id="amneziaBlock" class="amnezia-block hidden">
+      <h2>🧊 پارامترهای ضد فیلتر AmneziaWG</h2>
+      <div class="key-grid">
+        <div><label class="field-label" for="Jc">Jc <button class="mini-btn" data-azrand="1" type="button">🎲</button></label><input id="Jc" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="Jmin">Jmin</label><input id="Jmin" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="Jmax">Jmax</label><input id="Jmax" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="S1">S1</label><input id="S1" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="S2">S2</label><input id="S2" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="H1">H1 <button class="mini-btn" data-hrand="1" type="button">🎲</button></label><input id="H1" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="H2">H2</label><input id="H2" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="H3">H3</label><input id="H3" class="input ltr" type="number"></div>
+        <div><label class="field-label" for="H4">H4</label><input id="H4" class="input ltr" type="number"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>📄 خروجی</h2>
+    <textarea id="confOutput" class="conf-output" dir="ltr" spellcheck="false" readonly></textarea>
+    <div class="btn-row">
+      <button id="qrBtn" class="primary-btn" type="button">📷 QR</button>
+      <button id="downloadBtn" class="ghost-btn" type="button">⬇ دانلود conf</button>
+      <button id="copyConfBtn" class="ghost-btn" type="button">📋 کپی</button>
+    </div>
+  </div>
+
+</section>
+
+<!-- ==================== اسکنر ==================== -->
+<section id="tab-scanner" class="tab-page hidden">
+
+  <div class="card">
+    <h2>🌐 اطلاعات لحظه‌ای اتصال</h2>
+    <div id="ipInfo" class="ip-grid"><div class="model-loading">در حال دریافت…</div></div>
+    <button id="refreshIpBtn" class="ghost-btn small" type="button">🔄 به‌روزرسانی</button>
+  </div>
+
+  <div class="card">
+    <h2>🎯 اسکن اندپوینت‌ها</h2>
+    <p class="hint">هر اندپوینت در خط جدا. تست از داخل مرورگر روی لایه TCP است و «تخمین پینگ و دسترسی‌پذیری» را می‌دهد؛ هندشیک واقعی WireGuard روی UDP از مرورگر قابل تست نیست.</p>
+    <textarea id="endpointList" class="conf-output small" dir="ltr" spellcheck="false"></textarea>
+    <div class="btn-row">
+      <button id="scanBtn" class="primary-btn" type="button">🚀 اسکن همه</button>
+      <button id="stopScanBtn" class="danger-btn hidden" type="button">⏹ توقف</button>
+    </div>
+    <div id="scanResults" class="scan-results hidden"></div>
+  </div>
+
+  <div class="card">
+    <h2>🎲 تولیدکننده اندپوینت</h2>
+    <div class="row-2">
+      <div>
+        <label class="field-label">رنج‌های IP</label>
+        <div id="rangeChecks" class="range-checks"></div>
+      </div>
+      <div>
+        <label class="field-label" for="portsInput">پورت‌ها (با کاما)</label>
+        <input id="portsInput" class="input ltr" dir="ltr">
+        <label class="field-label" for="genCount">تعداد</label>
+        <input id="genCount" class="input ltr" type="number" value="10">
+        <button id="genBtn" class="primary-btn" type="button">➕ تولید و افزودن</button>
+      </div>
+    </div>
+  </div>
+
+</section>
+
+<!-- ==================== راهنما ==================== -->
+<section id="tab-guide" class="tab-page hidden">
+  <div class="card guide">
+    <h2>mo1t3za conf</h2>
+    <p>سازنده و اسکنر کانفیگ <b>Warp</b>، <b>WireGuard</b> و <b>AmneziaWG</b> — کاملاً سمت کلاینت؛ هیچ کلیدی یا کانفیگی به هیچ سروری ارسال نمی‌شود.</p>
+    <h3>🚀 شروع سریع</h3>
+    <ol>
+      <li>نوع کانفیگ را انتخاب کن (WireGuard / Warp / AmneziaWG).</li>
+      <li>یک پریست آماده انتخاب کن یا با 🎲 تصادفی بساز.</li>
+      <li>کلیدها با یک کلیک روی 🎲 ساخته می‌شوند (Curve25519 واقعی در مرورگر).</li>
+      <li>در تب اسکنر، سریع‌ترین اندپوینت را پیدا کن و با دکمه «استفاده» در سازنده بگذار.</li>
+      <li>خروجی را کپی/دانلود کن یا QR بگیر و در اپ VPN اسکن کن.</li>
+    </ol>
+    <h3>🔒 امنیت</h3>
+    <ul>
+      <li>کلیدها با Web Crypto (تصادفی امن سیستم‌عامل) ساخته می‌شوند و فقط در مرورگر تو می‌مانند.</li>
+      <li>تنها درخواست‌های بیرونی: بررسی IP عمومی (Cloudflare trace و ipwho.is) و تست اندپوینت‌ها — هیچ داده‌ای از کانفیگ ارسال نمی‌شود.</li>
+      <li>Private Key را با کسی به اشتراک نگذار؛ فقط PublicKey سرور عمومی است.</li>
+    </ul>
+    <h3>🧊 AmneziaWG</h3>
+    <p>پارامترهای Jc/Jmin/Jmax/S1/S2/H1-H4 بسته‌های جادکی (junk) برای عبور از DPI اضافه می‌کنند. هرچه Jc بزرگ‌تر، پکت‌های جادکی بیشتر و تشخیص سخت‌تر — ولی کمی پهنای باند بیشتر مصرف می‌شود. برای فیلترشکنی شدید، پریست «ضد فیلتر شدید» را امتحان کن.</p>
+    <h3>☁️ Warp</h3>
+    <p>پریست‌های Warp از پارامترهای شناخته‌شده کلاودفلر استفاده می‌کنند (آدرس‌های داخلی 172.16.0.0/32 و IPv6 فابریک، Peer Key عمومی کلودفلر، MTU 1280). برای Warp+ می‌توانی Endpoint را از اسکنر عوض کنی.</p>
+    <p class="hint">— mo1t3za conf • ساخته‌شده برای mo1t3za 😎 —</p>
+  </div>
+</section>
+
+</main>
+
+<!-- QR مودال -->
+<div id="qrModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="QR کانفیگ">
+  <div class="modal-box qr-box">
+    <div class="modal-head">
+      <h3>📷 اسکن با اپ VPN</h3>
+      <button id="closeQrBtn" class="ghost-btn small" type="button">بستن ✕</button>
+    </div>
+    <div id="qrContainer" class="qr-container"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="vendor/qrcode.js"></script>
+<script src="js/keys.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
